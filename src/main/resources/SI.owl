@@ -1,0 +1,119 @@
+
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xml: <http://www.w3.org/XML/1998/namespace> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+# @prefix domain: <https://github.com/emrekenar/SmartIrrigation/ontology#> .
+@prefix prog: <https://github.com/Edkamb/SemanticObjects/Program#> .
+@prefix run: <https://github.com/Edkamb/SemanticObjects/Run#> .
+@prefix smol: <https://github.com/Edkamb/SemanticObjects#> .
+@prefix si: <http://github.com/emrekenar/SmartIrrigation/ontology#> .
+
+<http://github.com/emrekenar/SmartIrrigation/ontology> a owl:Ontology .
+
+### Ontology (TBox)
+
+# classes
+si:Location a owl:Class .
+si:City a owl:Class .
+si:Field a owl:Class .
+si:ExperimentConfig a owl:Class .
+
+
+# generic properties todo: replace this with existing rdf/owl version
+si:hasName a owl:DatatypeProperty ;
+           rdfs:domain owl:Thing ;
+           rdfs:range xsd:string .
+
+# City properties
+si:latitude  a owl:DatatypeProperty ;
+             rdfs:domain si:City ;
+             rdfs:range xsd:double .
+si:longitude a owl:DatatypeProperty ;
+             rdfs:domain si:City ;
+             rdfs:range xsd:double .
+
+# Field properties
+si:locatedIn a owl:ObjectProperty ;
+             rdfs:domain si:Field ;
+             rdfs:range si:City .
+si:moistLow  a owl:DatatypeProperty ;
+             rdfs:domain si:Field ;
+             rdfs:range xsd:double .
+si:moistHigh a owl:DatatypeProperty ;
+             rdfs:domain si:Field ;
+             rdfs:range xsd:double .
+si:rain3hMax a owl:DatatypeProperty ;
+             rdfs:domain si:Field ;
+             rdfs:range xsd:double .
+
+# ExperimentConfig properties
+si:startsAtS    a owl:DatatypeProperty ;
+                rdfs:domain si:ExperimentConfig ;
+                rdfs:range xsd:integer .
+si:endsAtS      a owl:DatatypeProperty ;
+                rdfs:domain si:ExperimentConfig ;
+                rdfs:range xsd:integer .
+si:weatherTickS a owl:DatatypeProperty ;
+                rdfs:domain si:ExperimentConfig ;
+                rdfs:range xsd:integer .
+si:sensorTickS  a owl:DatatypeProperty ;
+                rdfs:domain si:ExperimentConfig ;
+                rdfs:range xsd:integer .
+si:tickS        a owl:DatatypeProperty ;
+                rdfs:domain si:ExperimentConfig ;
+                rdfs:range xsd:integer .
+
+
+### Experiment settings (ABox)
+
+# Cities
+si:Amsterdam a si:City ;
+             si:hasName "Amsterdam" ;
+             si:latitude "52.35"^^xsd:double ;
+             si:longitude "4.74"^^xsd:double .
+si:London    a si:City ;
+             si:hasName "London" ;
+             si:latitude "51.53"^^xsd:double ;
+             si:longitude "-0.27"^^xsd:double .
+si:Oslo      a si:City ;
+             si:hasName "Oslo" ;
+             si:latitude "59.90"^^xsd:double ;
+             si:longitude "10.62"^^xsd:double .
+
+# Fields
+si:FA01 a si:Field ;
+        si:hasName "FA01" ;
+        si:locatedIn si:Amsterdam ;
+        si:moistLow "0.35"^^xsd:double ;
+        si:moistHigh "0.75"^^xsd:double ;
+        si:rain3hMax "2.0"^^xsd:double .
+si:FA02 a si:Field ;
+        si:hasName "FA02" ;
+        si:locatedIn si:Amsterdam ;
+        si:moistLow "0.25"^^xsd:double ;
+        si:moistHigh "0.90"^^xsd:double ;
+        si:rain3hMax "2.0"^^xsd:double .
+si:FL01 a si:Field ;
+        si:hasName "FL01" ;
+        si:locatedIn si:London ;
+        si:moistLow "0.38"^^xsd:double ;
+        si:moistHigh "0.82"^^xsd:double ;
+        si:rain3hMax "2.0"^^xsd:double .
+si:FO01 a si:Field ;
+        si:hasName "FO01" ;
+        si:locatedIn si:Oslo ;
+        si:moistLow "0.20"^^xsd:double ;
+        si:moistHigh "0.64"^^xsd:double ;
+        si:rain3hMax "2.0"^^xsd:double .
+
+# Experiment Config
+si:Config a si:ExperimentConfig ;
+          si:startsAtS "1727740800"^^xsd:integer ; 
+          si:endsAtS "1727913600"^^xsd:integer ;
+          si:weatherTickS "3600"^^xsd:integer ;  # hourly
+          si:sensorTickS "120"^^xsd:integer ;  # every 2 minutes
+          si:tickS "60"^^xsd:integer .  # every minute
+
+# 2025-10-01T00:00:00Z to 2025-10-03T00:00:00Z (2 days)

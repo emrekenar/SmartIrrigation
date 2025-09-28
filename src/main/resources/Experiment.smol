@@ -1,0 +1,228 @@
+hidden class Config(Int from, Int to, Int weatherTickS, Int sensorTickS, Int tickS) models "a si:ExperimentConfig."; end
+
+hidden class Observation(Double x, Int ts) end
+
+// City class streaming precipitation data
+streamer class City(String name, Double latitude, Double longitude, hidden Double precipitation, 
+        hidden Double totalPrec, hidden Monitor<Double> m, hidden Observation obs) models "a si:City.";
+
+    Unit fetchWeatherData(Int from, Int to)
+        // read weather data from influxdb
+        List<Double> list = access("
+            from(bucket: \"sr-demo\")
+                |> range(start: %1, stop: %2)
+                |> filter(fn: (r) => r._measurement == \"weather\" and r._field == \"precipitation\" and r.city == %3)
+                |> yield(name: \"_value\")
+            ", INFLUXDB("src/main/resources/config.yml"), from, to + 1, this.name);
+
+        // update and stream all precipitation data
+        while list != null do
+            this.updatePrecipitation(list.content, from);
+            list = list.next;
+        end
+    end
+
+    // update and send precipitation with current timestamp to the rdf stream
+    Unit updatePrecipitation(Double p, Int ts) emits(this.obs, this.obs.x, this.obs.ts)
+        this.precipitation = p;
+        this.obs = new Observation(p, ts);
+    end
+
+    Unit registerMonitor()
+        // register monitor for total precipitation in the last 3 hours
+        Monitor<Double> mm = monitor("
+            SELECT (SUM(?precipitation) as ?sumP)
+            FROM NAMED WINDOW <w> ON %1 [RANGE PT3H STEP PT1H]
+            WHERE {
+                WINDOW ?w { ?obs prog:Observation_x ?precipitation. }
+            }
+        ", this);
+        this.m = mm;
+    end
+
+    // set total precipitation in the chosen time window
+    Unit setTotalPrec()
+        List<Double> w = window(this.m);
+        Double total = 0.0;
+        while w != null do
+            total = total + w.content;
+            w = w.next;
+        end
+        this.totalPrec = total;
+    end
+end
+
+// Field class streaming sensor data
+streamer class Field(String name, hidden City city, 
+        hidden Double moistLow, hidden Double moistHigh, hidden Double rain3hMax, 
+        hidden Double moisture, Double irrigation,
+        hidden Double avgMoist, Monitor<Double> m, Observation obs) models "a si:Field.";
+
+    Unit fetchSensorData(Int from, Int to)
+        // read sensor data from influxdb
+        List<Double> list = access("
+            from(bucket: \"sr-demo\")
+            |> range(start: %1, stop: %2)
+            |> filter(fn: (r) => r._measurement == \"sensor\" and r._field == \"soil_moisture\" and r.field == %3)
+            |> yield(name: \"_value\")
+        ", INFLUXDB("src/main/resources/config.yml"), from, to + 1, this.name);
+
+        // update and stream all moisture data
+        while list != null do
+            this.updateMoisture(list.content, from);
+            list = list.next;
+        end
+    end
+
+    // update and send moisture with current timestamp to the rdf stream
+    Unit updateMoisture(Double m, Int ts) emits(this.obs, this.obs.x, this.obs.ts)
+        this.moisture = m;
+        this.obs = new Observation(m, ts);
+    end
+
+    // register monitor for average moisture in the last 20 minutes
+    Unit registerMonitor()
+        Monitor<Double> mmm = monitor("
+            SELECT (AVG(?moisture) as ?avgM)
+            FROM NAMED WINDOW <win> ON %1 [RANGE PT1200.001s STEP PT120s]
+            WHERE {
+                WINDOW <win> { ?obs prog:Observation_x ?moisture. }
+            }
+        ", this);
+        this.m = mmm;
+    end
+
+    // set average moisture in the chosen time window
+    Unit setAvgMoist()
+        List<Double> ww = window(this.m);
+        if ww != null then
+            this.avgMoist = ww.content;
+        else
+            this.avgMoist = 0.0 - 1.0; // indicate no data
+        end
+    end
+
+    Unit setIrrigation()
+        Double old = this.irrigation;
+
+        // decide on irrigation based on avgMoist, moistLow, moistHigh; city.totalPrec, rain3hMax
+
+        // 1. enough moisture data check
+        if this.avgMoist < 0.0 then
+            print("[__SMOL__] No avg moisture available for " ++ this.name ++ ", skipping irrigation decision: " ++ doubleToString(this.avgMoist));
+            this.irrigation = 0.0;  // no data, skip
+        else
+
+            // 2. a lot of rain check
+            if this.city.totalPrec >= this.rain3hMax then
+                print("[__SMOL__] Skipping irrigation in " ++ this.name ++ " due to high precipitation in " ++ this.city.name ++ ": " ++ doubleToString(this.city.totalPrec));
+                this.irrigation = 0.0;  // skip irrigation if a lot of rain is expected
+            else
+
+                // 3. moisture above higher limit check
+                if this.avgMoist >= this.moistHigh then
+                    this.irrigation = 0.0;  // stop if above ideal
+                else
+
+                    // 4. moisture between low and high limits check
+                    if this.avgMoist >= this.moistLow then
+                        this.irrigation = 0.1;  // low irrigation if between low and high
+                    else
+                        this.irrigation = 1.0;  // high irrigation if below low
+                    end
+                
+                end
+            end
+        end
+
+        // check if irrigation changed
+        if old != this.irrigation then
+            print("[__SMOL__] Irrigation in " ++ this.name ++ " set to " ++ doubleToString(this.irrigation) ++ " (avg moisture: " ++ doubleToString(this.avgMoist) ++ ", moistLow: " ++ doubleToString(this.moistLow) ++ ", moistHigh: " ++ doubleToString(this.moistHigh) ++ ", rain3hMax: " ++ doubleToString(this.rain3hMax) ++ ", totalPrec in " ++ this.city.name ++ ": " ++ doubleToString(this.city.totalPrec) ++ ")");
+        end
+    end
+end
+
+main
+    // >> INITIALIZATION PHASE
+
+    // read experimentconfig
+    List<Config> configs = construct("SELECT ?from ?to ?weatherTickS ?sensorTickS ?tickS WHERE {
+        ?config a si:ExperimentConfig ; si:startsAtS ?from ; si:endsAtS ?to ; si:weatherTickS ?weatherTickS ; si:sensorTickS ?sensorTickS ; si:tickS ?tickS .
+    }");
+    Config config = configs.content; // assume 1 config from background
+
+    clock Int ts = config.from;
+    print("[__SMOL__] Started clock at " ++ intToString(ts));
+
+    // read cities
+    List<City> cities = construct("SELECT ?name ?latitude ?longitude WHERE {
+        ?city a si:City; si:hasName ?name; si:latitude ?latitude; si:longitude ?longitude .
+    }");
+
+    // read fields
+    List<Field> fields = construct("SELECT ?name ?city ?moistLow ?moistHigh ?rain3hMax WHERE {
+        ?field a si:Field ; si:hasName ?name ; si:locatedIn ?cityModel ; 
+               si:moistLow ?moistLow ; si:moistHigh ?moistHigh ; si:rain3hMax ?rain3hMax .
+        ?cityModel si:hasName ?cityName . ?city a prog:City ; prog:City_name ?cityName .
+    }");
+
+    // register monitors
+    List<City> cs = cities;
+    City c = null;
+    while cs != null do
+        c = cs.content;
+        c.registerMonitor();
+        cs = cs.next;
+    end
+
+    List<Field> fs = fields;
+    Field f = null;
+    while fs != null do
+        f = fs.content;
+        f.registerMonitor();
+        fs = fs.next;
+    end
+
+    breakpoint;
+
+    // >> START ITERATIONS:
+    // TripleSettings: only heap on (staticTable, vocabularyFile, externalOntology, fmus off; reasoner off)
+
+    Int sensorLastRead = ts - config.sensorTickS;  // to read at the beginning
+    Int weatherLastRead = ts - config.weatherTickS;  // to read at the beginning
+
+    while ts < config.to do
+        Int nextTs = ts + config.tickS;
+        
+        // for all cities read precipitation
+        if ts - weatherLastRead >= config.weatherTickS then
+            cs = cities;
+            while cs != null do
+                c = cs.content;
+                c.fetchWeatherData(ts, nextTs);
+                c.setTotalPrec();
+                cs = cs.next;
+            end
+            // update last read time
+            weatherLastRead = ts;
+        end
+
+        // for all fields read sensor data
+        if ts - sensorLastRead >= config.sensorTickS then
+            fs = fields;
+            while fs != null do
+                f = fs.content;
+                f.fetchSensorData(ts, nextTs);
+                f.setAvgMoist();
+                f.setIrrigation();  // this is reflected into the Java package
+                fs = fs.next;
+            end
+            // update last read time
+            sensorLastRead = ts;
+        end
+
+        breakpoint;
+        
+        ts = nextTs;
+    end
+end
