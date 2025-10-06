@@ -61,6 +61,14 @@ public class SmolRunner {
         // System.out.println("Next breakpoint reached");
     }
 
+    public long tickAndTime() {
+        long t0 = System.currentTimeMillis();
+        tick();
+        long t1 = System.currentTimeMillis();
+        // System.out.println("Next breakpoint reached, time taken (ms): " + (end - start));
+        return t1 - t0;
+    }
+
     public void terminate() {
         smolRepl.terminate();
         System.out.println("REPL terminated.");

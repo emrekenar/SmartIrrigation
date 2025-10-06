@@ -2,6 +2,7 @@ package nl.tue.set.smolstream.irrigation;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.Map.Entry;
 
 import nl.tue.set.smolstream.irrigation.data.City;
 import nl.tue.set.smolstream.irrigation.data.Config;
@@ -57,7 +58,38 @@ public class Orchestrator {
             long to = i + tick;
 
             // 1. tick and update irrigation from Smol
-            smol.tick();
+
+            HashMap<String, HashMap<String, Long>> times = new HashMap<>();
+            times.put("fWeather", new HashMap<String, Long>());
+            times.put("sTotPrec", new HashMap<String, Long>());
+            times.put("fSensor", new HashMap<String, Long>());
+            times.put("sAvgMst", new HashMap<String, Long>());
+            times.put("sIrrg", new HashMap<String, Long>());
+            
+            for (String city : cityData.keySet()) {
+                smol.tick();
+
+                // 1.1. fetchWeatherData
+                times.get("fWeather").put(city, smol.tickAndTime());
+
+                // 1.2. setTotalPrec
+                times.get("sTotPrec").put(city, smol.tickAndTime());
+            }
+
+            for (String field : fieldData.keySet()) {
+                smol.tick();
+
+                // 1.3. fetchSensorData
+                times.get("fSensor").put(field, smol.tickAndTime());
+
+                // 1.4. setAvgMoist
+                times.get("sAvgMst").put(field, smol.tickAndTime());
+
+                // 1.5. setIrrigation
+                times.get("sIrrg").put(field, smol.tickAndTime());
+            }
+            smol.tick();  // tick once more to reach the breakpoint at the end of the loop
+
             irrigationMap = owlReader.readIrrigationsFromSmol(smol.getModelHeap());
 
             // 2. write to influx: fetch weather + compute moisture
@@ -65,7 +97,19 @@ public class Orchestrator {
             moist = moistureModel.step(from, to, precip, irrigationMap);
 
             // 3. debug print
-            System.out.println("Time: " + Instant.ofEpochSecond(i) + " | Irrigations: " + irrigationMap + " | Precip: " + precip + " | Moist. Meas.: " + moist);
+            // System.out.println("Time: " + Instant.ofEpochSecond(i) + " | Irrigations: " + irrigationMap + " | Precip: " + precip + " | Moist. Meas.: " + moist);
+            String debugStr = "Time: " + Instant.ofEpochSecond(i) + " ";
+            for (Entry<String, HashMap<String, Long>> e1 : times.entrySet()) {
+                String key1 = e1.getKey();
+                debugStr += key1 + " ";
+                HashMap<String, Long> map1 = e1.getValue();
+                for (Entry<String, Long> e2 : map1.entrySet()) {
+                    String key2 = e2.getKey();
+                    Long val = e2.getValue();
+                    debugStr += val + " ";
+                }
+            }
+            System.out.println(debugStr);
         }
 
         // cleanup
