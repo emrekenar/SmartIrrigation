@@ -78,6 +78,7 @@ streamer class Field(String name, hidden City city,
     Unit updateMoisture(Double m, Int ts) emits(this.obs, this.obs.x, this.obs.ts)
         this.moisture = m;
         this.obs = new Observation(m, ts);
+        // print("[__SMOL__] New moisture measurement for field " ++ this.name ++ " at ts " ++ intToString(ts) ++ ": " ++ doubleToString(m));
     end
 
     // register monitor for average moisture in the last 20 minutes
@@ -199,8 +200,11 @@ main
             cs = cities;
             while cs != null do
                 c = cs.content;
+                breakpoint;
                 c.fetchWeatherData(ts, nextTs);
+                breakpoint;
                 c.setTotalPrec();
+                breakpoint;
                 cs = cs.next;
             end
             // update last read time
@@ -212,17 +216,23 @@ main
             fs = fields;
             while fs != null do
                 f = fs.content;
+                breakpoint;
                 f.fetchSensorData(ts, nextTs);
+                breakpoint;
                 f.setAvgMoist();
+                breakpoint;
                 f.setIrrigation();  // this is reflected into the Java package
+                breakpoint;
                 fs = fs.next;
             end
             // update last read time
             sensorLastRead = ts;
         end
 
-        breakpoint;
-        
+        // breakpoint;
+
         ts = nextTs;
+
+        breakpoint;
     end
 end
