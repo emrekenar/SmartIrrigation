@@ -22,7 +22,7 @@ public class SmolRunner {
         String background = OwlReader.readFile(backgroundFile);
         HashMap<String, String> extraPrefixes = new HashMap<String, String>();
         extraPrefixes.put(Config.PREFIX_KEY, Config.PREFIX);
-        Settings defaultSettings = new Settings(false, false, "out", tripleStoreUrl, background, 
+        Settings defaultSettings = new Settings(false, false, "/Users/emrekenar/projects/SmartIrrigation/out", tripleStoreUrl, background,
             "https://github.com/Edkamb/SemanticObjects/ontologies/default#", 
             "https://github.com/Edkamb/SemanticObjects/Program#",
             "https://github.com/Edkamb/SemanticObjects/Run" + System.currentTimeMillis() + "#",
